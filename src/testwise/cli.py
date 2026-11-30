@@ -312,13 +312,43 @@ def locators(
         typer.echo(f"Tokens used: {generated.usage} ({generated.model})", err=True)
         raise typer.Exit(code=1)
 
+    verification = generated.verification
     rows = [
-        [item.name, item.strategy.value, _locator_target(item), item.status.value]
-        for item in page.locators
+        [
+            item.name,
+            item.strategy.value,
+            _locator_target(item),
+            "invalid" if check.error else str(check.matches),
+            item.status.value,
+        ]
+        for item, check in zip(page.locators, verification.checks, strict=True)
     ]
     typer.echo()
-    typer.echo(_table(["Name", "Strategy", "Target", "Status"], rows))
+    typer.echo(_table(["Name", "Strategy", "Target", "Matches", "Status"], rows))
     typer.echo()
+
+    # The check ran on the real page: "ok" means exactly one element matched.
+    typer.echo(
+        f"Checked on the page: {verification.ok} ok, "
+        f"{verification.unverified} unverified."
+    )
+    if verification.repair_error:
+        typer.secho(
+            f"The locators that failed could not be fixed: {verification.repair_error}",
+            fg="yellow",
+            err=True,
+        )
+    elif verification.sent_to_repair:
+        typer.echo(
+            f"{verification.sent_to_repair} failed the first check and went back "
+            f"to the model in one extra call: {verification.repaired} fixed."
+        )
+    if verification.unverified:
+        typer.secho(
+            "Unverified locators do not match exactly one element. Review them "
+            "before using them in a test.",
+            fg="yellow",
+        )
 
     if dry_run:
         typer.secho(

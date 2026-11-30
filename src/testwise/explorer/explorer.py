@@ -99,12 +99,17 @@ def explore(
         check_status=check_status,
         check_login=check_login,
     ) as page:
-        return PageSnapshot(
-            url=page.url,
-            title=page.title(),
-            aria_snapshot=page.locator("body").aria_snapshot(),
-            captured_at=datetime.now(UTC),
-        )
+        return snapshot_page(page)
+
+
+def snapshot_page(page: Page) -> PageSnapshot:
+    """Capture the snapshot of a page that is already open (see `open_page`)."""
+    return PageSnapshot(
+        url=page.url,
+        title=page.title(),
+        aria_snapshot=page.locator("body").aria_snapshot(),
+        captured_at=datetime.now(UTC),
+    )
 
 
 @contextmanager

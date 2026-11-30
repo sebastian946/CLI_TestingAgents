@@ -5,6 +5,8 @@ from .explorer import (
     LoginRequiredError,
     PageSnapshot,
     explore,
+    open_page,
+    snapshot_page,
 )
 from .snapshot_filter import FilterStats, filter_snapshot, filter_with_stats
 
@@ -20,5 +22,7 @@ __all__ = [
     "filter_snapshot",
     "filter_with_stats",
     "load_session",
+    "open_page",
     "save_session",
+    "snapshot_page",
 ]

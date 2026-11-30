@@ -26,7 +26,11 @@ Gemini): there is no server in between.
 5. **Validate.** Every locator must follow the schema, have a unique name and
    point to a text that exists in the snapshot. A wrong answer is sent back to
    the model to be fixed, up to two times.
-6. **Save.** Writes `.testwise/pages/<name>.page.json` and prints the locators
+6. **Verify.** Tries every locator on the page, which is still open. This is
+   plain code too. A locator that matches exactly one element is `ok`. The
+   ones that match none or several go back to the model, all together, in one
+   extra call; whatever still fails is saved as `unverified`.
+7. **Save.** Writes `.testwise/pages/<name>.page.json` and prints the locators
    and the tokens used.
 
 Steps 1 and 2 can stop the command before any token is spent.
@@ -58,9 +62,15 @@ uv run testwise locators https://www.saucedemo.com
 ```
 
 This opens the page, reduces its accessibility snapshot, asks your model for
-the locators in a single call and saves them to
+the locators, checks them against the real page and saves them to
 `.testwise/pages/<name>.page.json`. It ends with a table of the locators and the
 tokens used.
+
+The `Matches` column of the table is the number of elements each locator found
+on the page. Only a locator with exactly one match gets the status `ok`. An
+`unverified` locator found none or several: review it before using it in a
+test. A page costs one call to the model, or two when some locators fail the
+check.
 
 | Option | What it does |
 | --- | --- |

@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "name": "inventory",
+  "url": "https://www.saucedemo.com/inventory.html",
+  "captured_at": "2026-11-27T01:36:12.941627Z",
+  "locators": [
+    {
+      "name": "open_menu_button",
+      "description": "Opens the side navigation menu.",
+      "strategy": "role",
+      "role": "button",
+      "value": "Open Menu",
+      "status": "unverified"
+    },
+    {
+      "name": "app_title",
+      "description": "Shows the Swag Labs brand title in the header.",
+      "strategy": "text",
+      "value": "Swag Labs",
+      "status": "unverified"
+    },
+    {
+      "name": "cart_button",
+      "description": "Opens the shopping cart.",
+      "strategy": "role",
+      "role": "button",
+      "value": "Cart, empty",
+      "status": "unverified"
+    },
+    {
+      "name": "sort_products_dropdown",
+      "description": "Sorts the product list by name or price.",
+      "strategy": "role",
+      "role": "combobox",
+      "value": "Sort products",
+      "status": "unverified"
+    },
+    {
+      "name": "backpack_product_name",
+      "description": "Name of the Sauce Labs Backpack product that opens its details.",
+      "strategy": "text",
+      "value": "Sauce Labs Backpack",
+      "status": "unverified"
+    },
+    {
+      "name": "bike_light_product_name",
+      "description": "Name of the Sauce Labs Bike Light product that opens its details.",
+      "strategy": "text",
+      "value": "Sauce Labs Bike Light",
+      "status": "unverified"
+    },
+    {
+      "name": "bolt_tshirt_product_name",
+      "description": "Name of the Sauce Labs Bolt T-Shirt product that opens its details.",
+      "strategy": "text",
+      "value": "Sauce Labs Bolt T-Shirt",
+      "status": "unverified"
+    },
+    {
+      "name": "fleece_jacket_product_name",
+      "description": "Name of the Sauce Labs Fleece Jacket product that opens its details.",
+      "strategy": "text",
+      "value": "Sauce Labs Fleece Jacket",
+      "status": "unverified"
+    },
+    {
+      "name": "onesie_product_name",
+      "description": "Name of the Sauce Labs Onesie product that opens its details.",
+      "strategy": "text",
+      "value": "Sauce Labs Onesie",
+      "status": "unverified"
+    },
+    {
+      "name": "red_tshirt_product_name",
+      "description": "Name of the Test.allTheThings() T-Shirt (Red) product that opens its details.",
+      "strategy": "text",
+      "value": "Test.allTheThings() T-Shirt (Red)",
+      "status": "unverified"
+    },
+    {
+      "name": "add_to_cart_button",
+      "description": "Adds a product to the cart; one button is shown per product.",
+      "strategy": "role",
+      "role": "button",
+      "value": "Add to cart",
+      "status": "unverified"
+    },
+    {
+      "name": "x_link",
+      "description": "Footer link to the X social profile.",
+      "strategy": "role",
+      "role": "link",
+      "value": "X",
+      "status": "unverified"
+    },
+    {
+      "name": "facebook_link",
+      "description": "Footer link to the Facebook page.",
+      "strategy": "role",
+      "role": "link",
+      "value": "Facebook",
+      "status": "unverified"
+    },
+    {
+      "name": "linkedin_link",
+      "description": "Footer link to the LinkedIn page.",
+      "strategy": "role",
+      "role": "link",
+      "value": "LinkedIn",
+      "status": "unverified"
+    },
+    {
+      "name": "footer_copyright_text",
+      "description": "Footer copyright notice.",
+      "strategy": "text",
+      "value": "© 2026 Sauce Labs. All Rights Reserved. Terms of Service | Privacy Policy",
+      "status": "unverified"
+    }
+  ]
+}

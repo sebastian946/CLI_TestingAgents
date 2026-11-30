@@ -120,7 +120,8 @@ def test_generate_page_chains_explore_filter_and_llm(site):
         "login_button",
         "about_link",
     ]
-    assert all(locator.status is LocatorStatus.UNVERIFIED for locator in page.locators)
+    # Every locator matched one element of the page, with no extra call.
+    assert all(locator.status is LocatorStatus.OK for locator in page.locators)
     assert generated.usage.requests == 1
     assert generated.usage.input_tokens > 0
     assert generated.snapshot_stats.raw_chars > generated.snapshot_stats.filtered_chars
@@ -206,15 +207,15 @@ def test_locators_command_prints_a_table_and_the_tokens(project, site, fake_llm)
 
     lines = result.output.splitlines()
     header = next(line for line in lines if line.startswith("Name"))
-    assert header.split() == ["Name", "Strategy", "Target", "Status"]
+    assert header.split() == ["Name", "Strategy", "Target", "Matches", "Status"]
     row = next(line for line in lines if line.startswith("login_button"))
     assert row.split(maxsplit=2)[:2] == ["login_button", "role"]
     assert 'button "Log in"' in row
-    assert row.endswith("unverified")
+    assert row.endswith("ok")
     about = next(line for line in lines if line.startswith("about_link"))
-    assert about.split() == ["about_link", "text", "About", "us", "unverified"]
+    assert about.split() == ["about_link", "text", "About", "us", "1", "ok"]
     # Columns are aligned.
-    assert header.index("Status") == row.index("unverified")
+    assert header.index("Status") == row.rindex("ok")
     assert "Saved 4 locators to" in result.output
     assert "Tokens used: " in result.output
     assert "in 1 request(s)" in result.output

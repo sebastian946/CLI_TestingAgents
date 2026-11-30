@@ -6,6 +6,8 @@ never free text.
 """
 
 import logging
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -82,7 +84,7 @@ class LLMError(Exception):
 
 @dataclass(frozen=True)
 class TokenUsage:
-    """Tokens spent by one call to `generate_locators`, retries included."""
+    """Tokens spent on the LLM, retries included. Two of them add up."""
 
     input_tokens: int = 0
     output_tokens: int = 0
@@ -91,6 +93,13 @@ class TokenUsage:
     @property
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens
+
+    def __add__(self, other: "TokenUsage") -> "TokenUsage":
+        return TokenUsage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            requests=self.requests + other.requests,
+        )
 
     def __str__(self) -> str:
         return (
@@ -127,21 +136,98 @@ def generate_locators(
     if not snapshot.strip():
         raise LLMError("The snapshot is empty: there is nothing to find locators for.")
 
-    model = model if model is not None else get_settings().testwise_model
-    model_name = model if isinstance(model, str) else model.model_name
-    usage = RunUsage()
-
-    try:
-        agent = _build_agent(model)
-        result = agent.run_sync(_user_prompt(snapshot, url), deps=snapshot, usage=usage)
-    except UnexpectedModelBehavior:
-        spent = _log_usage(model_name, usage)
-        raise LLMError(
+    model, model_name = _resolve_model(model)
+    locators, spent = _run(
+        _build_agent(model),
+        _user_prompt(snapshot, url),
+        snapshot,
+        model_name,
+        invalid_answer=(
             f"The model {model_name} did not return valid locators after "
             f"{MAX_OUTPUT_RETRIES} retries. Run the command again or set a more "
-            "capable model in TESTWISE_MODEL.",
-            spent,
-        ) from None
+            "capable model in TESTWISE_MODEL."
+        ),
+    )
+    return LocatorResult(
+        locators=[_as_new(locator) for locator in locators],
+        usage=spent,
+        model=model_name,
+    )
+
+
+def repair_locators(
+    snapshot: str,
+    failed: Sequence[tuple[Locator, str]],
+    *,
+    url: str | None = None,
+    model: Model | str | None = None,
+) -> LocatorResult:
+    """Ask the LLM, in a single request, to replace locators that failed.
+
+    `failed` pairs each locator that did not pass the check against the real
+    page with the reason (see `LocatorCheck.problem`). All of them go in the
+    same request: this is never called once per locator.
+
+    The result holds the replacements the model gave, each with the name of the
+    locator it replaces. The model may leave some out. They are "unverified":
+    the caller must check them on the page before trusting them.
+
+    A badly formed answer is not sent back to the model, so this costs one
+    request at most. Raises LLMError in that case, or if the provider fails.
+    """
+    if not failed:
+        raise ValueError("There are no failed locators to repair.")
+
+    model, model_name = _resolve_model(model)
+    locators, spent = _run(
+        _build_repair_agent(model),
+        _repair_prompt(snapshot, url, failed),
+        snapshot,
+        model_name,
+        invalid_answer=(
+            f"The model {model_name} did not return valid replacements for the "
+            "locators that failed the check."
+        ),
+    )
+
+    # Only the first replacement of each failed locator is kept: the model was
+    # not asked for anything else.
+    wanted = {locator.name for locator, _ in failed}
+    replacements: dict[str, Locator] = {}
+    for locator in locators:
+        if locator.name in wanted and locator.name not in replacements:
+            replacements[locator.name] = _as_new(locator)
+    return LocatorResult(
+        locators=list(replacements.values()), usage=spent, model=model_name
+    )
+
+
+def _resolve_model(model: Model | str | None) -> tuple[Model | str, str]:
+    """The model to use (the configured one by default) and its name."""
+    model = model if model is not None else get_settings().testwise_model
+    return model, model if isinstance(model, str) else model.model_name
+
+
+def _run(
+    agent: Agent[str, list[Locator]],
+    prompt: str,
+    snapshot: str,
+    model_name: str,
+    *,
+    invalid_answer: str,
+) -> tuple[list[Locator], TokenUsage]:
+    """Run `agent` and turn every failure into an LLMError with the tokens spent."""
+    usage = RunUsage()
+    try:
+        # In its own thread: the browser of the exploration may still be open,
+        # and Playwright keeps an event loop running in this thread, where the
+        # agent cannot start its own.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            result = worker.submit(
+                agent.run_sync, prompt, deps=snapshot, usage=usage
+            ).result()
+    except UnexpectedModelBehavior:
+        raise LLMError(invalid_answer, _log_usage(model_name, usage)) from None
     except ModelAPIError as error:
         spent = _log_usage(model_name, usage)
         raise LLMError(
@@ -152,13 +238,7 @@ def generate_locators(
         raise LLMError(
             f"Could not use the model {model_name}: {_first_line(error)}", spent
         ) from None
-
-    spent = _log_usage(model_name, usage)
-    return LocatorResult(
-        locators=[_as_new(locator) for locator in result.output],
-        usage=spent,
-        model=model_name,
-    )
+    return result.output, _log_usage(model_name, usage)
 
 
 def _build_agent(model: Model | str) -> Agent[str, list[Locator]]:
@@ -185,6 +265,46 @@ def _build_agent(model: Model | str) -> Agent[str, list[Locator]]:
         return locators
 
     return agent
+
+
+def _build_repair_agent(model: Model | str) -> Agent[str, list[Locator]]:
+    """Agent for the repair request: same rules, but a single request.
+
+    A wrong answer is not sent back to the model, and a failed request is not
+    attempted again: the repair must never cost more than one call.
+    """
+    return Agent(
+        model,
+        deps_type=str,
+        output_type=list[Locator],
+        instructions=SYSTEM_PROMPT,
+        retries={"output": 0},
+    )
+
+
+def _repair_prompt(
+    snapshot: str, url: str | None, failed: Sequence[tuple[Locator, str]]
+) -> str:
+    """The same page as the first request, plus the locators that failed.
+
+    The page comes first so that this request starts like the first one.
+    """
+    lines = [f"- {_as_shown(locator)}: {reason}." for locator, reason in failed]
+    return (
+        f"{_user_prompt(snapshot, url)}\n\n"
+        "These locators were checked against the real page and failed:\n\n"
+        + "\n".join(lines)
+        + "\n\nReturn a corrected locator for each of them, keeping its name. "
+        "Use another strategy or a more specific value so that it matches "
+        "exactly one element. Leave a locator out if its element cannot be "
+        "told apart with what the snapshot shows. Return no other locator."
+    )
+
+
+def _as_shown(locator: Locator) -> str:
+    return locator.model_dump_json(
+        include={"name", "strategy", "role", "value"}, exclude_none=True
+    )
 
 
 def _user_prompt(snapshot: str, url: str | None) -> str:

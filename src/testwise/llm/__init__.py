@@ -11,6 +11,7 @@ from .structure_output import (  # noqa: E402
     LocatorResult,
     TokenUsage,
     generate_locators,
+    repair_locators,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "LocatorResult",
     "TokenUsage",
     "generate_locators",
+    "repair_locators",
 ]

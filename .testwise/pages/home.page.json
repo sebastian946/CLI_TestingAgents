@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "name": "home",
+  "url": "https://www.saucedemo.com/",
+  "captured_at": "2026-11-27T01:34:52.169049Z",
+  "locators": [
+    {
+      "name": "username_input",
+      "description": "Field to enter the username.",
+      "strategy": "role",
+      "role": "textbox",
+      "value": "Username",
+      "status": "unverified"
+    },
+    {
+      "name": "password_input",
+      "description": "Field to enter the password.",
+      "strategy": "role",
+      "role": "textbox",
+      "value": "Password",
+      "status": "unverified"
+    },
+    {
+      "name": "login_button",
+      "description": "Button that submits the login form.",
+      "strategy": "role",
+      "role": "button",
+      "value": "Login",
+      "status": "unverified"
+    },
+    {
+      "name": "accepted_usernames_heading",
+      "description": "Heading above the list of accepted usernames.",
+      "strategy": "role",
+      "role": "heading",
+      "value": "Accepted usernames are:",
+      "status": "unverified"
+    },
+    {
+      "name": "password_hint_heading",
+      "description": "Heading above the shared password hint.",
+      "strategy": "role",
+      "role": "heading",
+      "value": "Password for all users:",
+      "status": "unverified"
+    }
+  ]
+}
