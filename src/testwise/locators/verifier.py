@@ -42,6 +42,28 @@ class LocatorCheck:
             )
         return None
 
+    @property
+    def result(self) -> str:
+        """One word for reports: "ok", "broken" (no match) or "ambiguous"."""
+        if self.ok:
+            return "ok"
+        return "ambiguous" if self.error is None and self.matches > 1 else "broken"
+
+    def as_checked(self, now: datetime | None = None) -> Locator:
+        """The locator after a later check of a page.json that already exists.
+
+        A locator that does not match exactly one element is "broken". Its
+        `last_verified` is kept: it tells when the locator last worked.
+        """
+        if self.ok:
+            update = {
+                "status": LocatorStatus.OK,
+                "last_verified": now or datetime.now(UTC),
+            }
+        else:
+            update = {"status": LocatorStatus.BROKEN}
+        return self.locator.model_copy(update=update)
+
     def as_saved(self, now: datetime | None = None) -> Locator:
         """The locator with the status this check gives it.
 

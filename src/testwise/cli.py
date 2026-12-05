@@ -1,3 +1,4 @@
+import json
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated
@@ -18,7 +19,17 @@ from .explorer import (
 from .locators.models import Locator
 from .scaffold import InitError, init_project
 from .settings import PROVIDER_KEYS, Settings, SettingsError, get_settings
-from .storage import PageFileError, page_path, save_page, slug_from_url
+from .storage import (
+    PageFileError,
+    list_pages,
+    load_page,
+    page_path,
+    save_page,
+    slug_from_url,
+)
+
+# With --check, how many uncovered elements of a page are listed in the table.
+MAX_NEW_ELEMENTS_SHOWN = 15
 
 app = typer.Typer(help="CLI Test Wise.", no_args_is_help=True)
 
@@ -206,14 +217,191 @@ def _shown(path: Path) -> str:
 
 def _locator_target(locator: Locator) -> str:
     """What the locator looks for, as short text for the table."""
-    if locator.role is None:
-        return locator.value or ""
-    return f'{locator.role} "{locator.value}"' if locator.value else locator.role
+    return _target(locator.role, locator.value)
+
+
+def _target(role: str | None, value: str | None) -> str:
+    if role is None:
+        return value or ""
+    return f'{role} "{value}"' if value else role
+
+
+def _fail(message: str) -> typer.Exit:
+    """Print `message` as an error. Use as: raise _fail("...")."""
+    typer.secho(message, fg="red", err=True)
+    return typer.Exit(code=1)
+
+
+def _check_one(
+    name: str,
+    *,
+    storage_state: Path | None,
+    auth_name: str | None,
+    timeout: float,
+    check_status: bool,
+    check_login: bool,
+    save: bool,
+) -> dict:
+    """Check the saved page `name` and return its report as plain data.
+
+    A page that cannot be checked gives a report with an "error" instead of
+    raising, so that `--all` goes on with the other pages.
+    """
+    from . import checker
+
+    try:
+        page = load_page(name)
+        result = checker.check_page(
+            page,
+            storage_state=storage_state,
+            timeout=timeout,
+            check_status=check_status,
+            check_login=check_login,
+        )
+        if save:
+            save_page(result.page)
+    except LoginRequiredError as error:
+        message = _login_required_message(error, auth_name)
+        return {"name": name, "passed": False, "error": message}
+    except (PageFileError, ExploreError) as error:
+        return {"name": name, "passed": False, "error": str(error)}
+    return {**result.as_dict(), "error": None}
+
+
+def _print_check(report: dict) -> None:
+    """The report of one page as a table, for people."""
+    if report["error"]:
+        typer.secho(f"{report['name']}: {report['error']}", fg="red", err=True)
+        typer.echo()
+        return
+
+    typer.echo(f"{report['name']}  {report['url']}")
+    rows = [
+        [
+            item["name"],
+            item["strategy"],
+            _target(item["role"], item["value"]),
+            "invalid" if item["error"] else str(item["matches"]),
+            item["result"],
+        ]
+        for item in report["locators"]
+    ]
+    typer.echo(_table(["Name", "Strategy", "Target", "Matches", "Result"], rows))
+    summary = report["summary"]
+    typer.secho(
+        f"{summary['ok']} ok, {summary['broken']} broken, "
+        f"{summary['ambiguous']} ambiguous.",
+        fg="green" if report["passed"] else "red",
+    )
+
+    new_elements = report["new_elements"]
+    if new_elements:
+        typer.echo(
+            f"Elements of the page that no locator covers ({len(new_elements)}):"
+        )
+        for element in new_elements[:MAX_NEW_ELEMENTS_SHOWN]:
+            times = f" (x{element['count']})" if element["count"] > 1 else ""
+            typer.echo(f'  - {element["role"]} "{element["name"]}"{times}')
+        hidden = len(new_elements) - MAX_NEW_ELEMENTS_SHOWN
+        if hidden > 0:
+            typer.echo(f"  ... and {hidden} more. Use --json to see all of them.")
+    typer.echo()
+
+
+def _check_command(
+    name: str | None,
+    *,
+    all_pages: bool,
+    as_json: bool,
+    auth_name: str | None,
+    timeout: float,
+    check_status: bool,
+    check_login: bool,
+    save: bool,
+) -> None:
+    """`testwise locators --check`: saved locators against the live pages."""
+    if all_pages and name:
+        raise _fail("Give the name of a page or --all, not both.")
+    if all_pages:
+        names = list_pages()
+        if not names:
+            raise _fail(
+                "There are no saved pages to check. Generate one with: "
+                "testwise locators <url>"
+            )
+    elif name:
+        names = [name]
+    else:
+        saved = ", ".join(list_pages()) or "none yet"
+        raise _fail(
+            "Give the name of the page to check, or --all for every saved page. "
+            f"Saved pages: {saved}."
+        )
+
+    try:
+        storage_state = load_session(auth_name) if auth_name else None
+    except ExploreError as error:
+        raise _fail(str(error)) from None
+
+    reports = []
+    for page_name in names:
+        # With --json, the standard output carries only the JSON.
+        typer.echo(f"Checking {page_name} ...", err=as_json)
+        report = _check_one(
+            page_name,
+            storage_state=storage_state,
+            auth_name=auth_name,
+            timeout=timeout,
+            check_status=check_status,
+            check_login=check_login,
+            save=save,
+        )
+        reports.append(report)
+        if not as_json:
+            _print_check(report)
+
+    passed = all(report["passed"] for report in reports)
+    if as_json:
+        # The check never calls the LLM, so it never costs tokens.
+        payload = {"passed": passed, "tokens_used": 0, "pages": reports}
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        failed = sum(not report["passed"] for report in reports)
+        if len(reports) > 1:
+            typer.echo(
+                f"Checked {len(reports)} pages: {len(reports) - failed} passed, "
+                f"{failed} with problems."
+            )
+        typer.echo("Tokens used: 0 (the check does not call the LLM)")
+    if not passed:
+        raise typer.Exit(code=1)
 
 
 @app.command()
 def locators(
-    url: str,
+    target: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="[URL|NAME]",
+            help="URL of the page to generate locators for. With --check, the "
+            "name of a saved page.",
+        ),
+    ] = None,
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check",
+            help="Check the saved locators of a page against the live page. "
+            "It does not call the LLM.",
+        ),
+    ] = False,
+    all_pages: Annotated[
+        bool, typer.Option("--all", help="With --check: check every saved page.")
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="With --check: print the result as JSON."),
+    ] = False,
     name: Annotated[
         str | None,
         typer.Option(help="Name of the page. By default it is taken from the URL."),
@@ -251,7 +439,32 @@ def locators(
         ),
     ] = False,
 ) -> None:
-    """Generate the locators of a page with the LLM and save them to a page.json."""
+    """Generate the locators of a page with the LLM and save them to a page.json.
+
+    With --check, verify the locators of a saved page instead, without the LLM:
+    the exit code is 1 if any of them is broken, so it can run in CI.
+    """
+    if check:
+        if name or force:
+            raise _fail("--name and --force are not used with --check.")
+        # No configuration is needed: the check never calls the LLM.
+        _check_command(
+            target,
+            all_pages=all_pages,
+            as_json=as_json,
+            auth_name=auth_name,
+            timeout=timeout,
+            check_status=not ignore_http_errors,
+            check_login=not skip_login_check,
+            save=not dry_run,
+        )
+        return
+    if all_pages or as_json:
+        raise _fail("--all and --json are only used with --check.")
+    if target is None:
+        raise _fail("Give the URL of the page: testwise locators <url>")
+    url = target
+
     load_settings_or_exit()
 
     try:
@@ -267,8 +480,8 @@ def locators(
             f"The page '{page_name}' already exists: {_shown(path)}", fg="red", err=True
         )
         typer.echo(
-            "Use --check to verify its locators without the LLM, or --force to "
-            "generate them again.",
+            f"Use `testwise locators --check {page_name}` to verify its locators "
+            "without the LLM, or --force to generate them again.",
             err=True,
         )
         raise typer.Exit(code=1)
