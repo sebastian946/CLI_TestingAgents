@@ -82,6 +82,37 @@ check.
 Without `--force`, an existing page.json is never touched and the command stops
 before opening the browser or calling the model.
 
+### Check that the saved locators still work
+
+Sites change. This opens the page again and tries every saved locator, without
+calling the model, so it costs no tokens and needs no API key:
+
+```
+uv run testwise locators --check home
+uv run testwise locators --check --all
+```
+
+Each locator is reported as `ok` (one match), `broken` (no match) or
+`ambiguous` (several matches), and its `status` and `last_verified` are updated
+in the page.json. The check also lists the interactive elements of the page
+that no locator covers, such as a button added after the page.json was
+generated.
+
+| Option | What it does |
+| --- | --- |
+| `--all` | Check every page.json of the project. |
+| `--json` | Print the result as JSON, for another tool to read. |
+| `--auth default` | Use a session saved by `testwise auth`. |
+| `--dry-run` | Check without updating the page.json. |
+
+The exit code is 0 when every locator is `ok` and 1 when any is broken or
+ambiguous, or when a page could not be opened. That makes it usable as a step
+of your CI:
+
+```
+uv run testwise locators --check --all
+```
+
 ### Inspect a page
 
 Print the accessibility snapshot of a page (debugging command):

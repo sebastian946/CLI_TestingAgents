@@ -40,7 +40,7 @@ class Strategy(StrEnum):
 class LocatorStatus(StrEnum):
     UNVERIFIED = "unverified"  # Never checked against the real page.
     OK = "ok"  # Found exactly one element the last time it was checked.
-    BROKEN = "broken"  # No longer finds its element.
+    BROKEN = "broken"  # Finds no element, or more than one, since the last check.
 
 
 class Locator(BaseModel):
